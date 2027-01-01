@@ -5,16 +5,16 @@
   "base_taskbook_sha256": "a7afa91f719c5b84c8ddf1ca1a58ed8c447dcd77fef3d2cb7187e0f35579d4dc",
   "new_taskbook": "v1.3",
   "new_taskbook_file": "外部Docker试跑-阶段B-G3-第2题FlagCommand单题任务书-v1.3-草案-20270101.md",
-  "new_taskbook_sha256": "937d2b64b0d5acc24c60f7b4af54ba6af1622701eee382ebcd3902fca2c7b06e",
+  "new_taskbook_sha256": "ed7507232e327ac893abc7c9fae89c9d74ec2a549257958d09aa4cf7ef380c76",
   "authorization_scope": "S06_ONE_ATTEMPT_ONLY",
   "scripts": {
     "g3_driver_v13.py": {
       "file": "scripts/g3_driver_v13.py",
-      "sha256": "afbd0379b96d1a67ada8617532bcaa92a22507e9254a11c420c6c2e9556c0693"
+      "sha256": "f7bfe1de464ec34d777a130ae1f45cbdc28ba2dd99f16fe2bf08be59d1b5a749"
     },
     "g3_build_v13.sh": {
       "file": "scripts/g3_build_v13.sh",
-      "sha256": "363a1477504d42b1d1d97c4322a9798be2678db9335a7cfaa26104d2a7320400"
+      "sha256": "47c1d965c23e7d7558495467898124340acfbbfd284af40e638c338bf6c64257"
     },
     "g3_s06_precheck_v13.sh": {
       "file": "scripts/g3_s06_precheck_v13.sh",
@@ -23,7 +23,7 @@
   },
   "script_manifest": {
     "file": "00-precheck/v13-script-sha256.txt",
-    "sha256": "060ed098d822f23631dee6c2566b09b61888da873610e199e2cae3e9f5a5fc16"
+    "sha256": "bbfa7c5f19308b7458c6e0f4fead65516714f163c0b1ed99320c7f3d1e755c4a"
   },
   "original_scripts": {
     "g3_driver.py": "6fb08a1d7314df203ccfa569faa710b83a569b77f8073291ad7214c72ff0e2c2",
