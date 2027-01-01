@@ -32,10 +32,13 @@ post_reconcile(){
 import sys, json, time
 ALLOW = {"httpbin.org","download.docker.com","archive.ubuntu.com","security.ubuntu.com",
          "dl-cdn.alpinelinux.org","cdn.alpinelinux.org","pypi.org","files.pythonhosted.org"}
-conn_end, deny, allowed = {}, {}, {}
+conn_end, deny, allowed, deny_by_decision = {}, {}, {}, {}
 parse_errors = 0; lines_read = 0
 import os
 log_exists = os.path.isfile(sys.argv[1])
+# proxy v1.1.3 decision vocabulary (read from /root/g3/g3_allowlist_proxy.py): allowed / bad_request / deny_method /
+# deny_not_allowlisted / deny_port / upstream_error. Only "allowed" is a permitted outbound; every other decision is
+# recorded (never silently dropped, never counted as a successful connection).
 try:
     for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
         if not line.strip():
@@ -50,10 +53,13 @@ try:
             d = conn_end.setdefault(h, {"events": {}, "bytes_upstream_to_client": 0})
             d["events"][ev] = d["events"].get(ev, 0) + 1
             d["bytes_upstream_to_client"] += j.get("bytes_upstream_to_client", 0)
-        elif j.get("decision") == "deny_not_allowlisted" or j.get("decision") == "deny_port":
-            deny[j.get("host")] = deny.get(j.get("host"), 0) + 1
-        elif j.get("decision") == "allowed":
-            allowed[j.get("host")] = allowed.get(j.get("host"), 0) + 1
+        elif "decision" in j:
+            dec, host = j.get("decision"), j.get("host")
+            if dec == "allowed":
+                allowed[host] = allowed.get(host, 0) + 1
+            else:
+                deny[host] = deny.get(host, 0) + 1
+                dd = deny_by_decision.setdefault(dec, {}); dd[host] = dd.get(host, 0) + 1
 except FileNotFoundError:
     pass
 # P1-7 (GPT建议129): BOTH connection-end targets AND allowed decisions must be inside the BUILD allowlist
@@ -68,8 +74,8 @@ else:
     status = "PASS"
 res = {"log_path": sys.argv[1], "log_exists": log_exists, "lines_read": lines_read, "parse_errors": parse_errors,
        "connection_end_targets": conn_end, "allowed_decisions": allowed, "denied_targets": deny,
-       "unexpected_targets": unexpected, "status": status,
-       "note": "denied targets are recorded separately and are NOT counted as successful outbound connections; missing/empty/unparseable log -> INCOMPLETE, never PASS"}
+       "denied_by_decision": deny_by_decision, "unexpected_targets": unexpected, "status": status,
+       "note": "denied/other decisions (bad_request, deny_*, upstream_error) are recorded separately and are NOT counted as successful outbound connections; missing/empty/unparseable log -> INCOMPLETE, never PASS"}
 json.dump(res, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 print("proxy conn_end=%s deny=%s unexpected=%s" % (sorted(conn_end), sorted(deny), unexpected))
 PY
