@@ -1,0 +1,30 @@
+{
+  "schema_version": "g3-v13-entitlement-evidence-rule-v1",
+  "purpose": "P0-2 (GPT建议129): precheck 核验5b 必须在构建前以只读证据确认 daemon 端允许 network.host；无法证明 -> BLOCKED_ENV，不得以构建作探测。本文件定义 precheck 采用的判定 mode 与 match；由 GPT 裁定选用（ZCode 不自行降标准）。",
+  "run_id": "g3-r3-20270101",
+  "mode": "PENDING_GPT_RULING",
+  "match": "",
+  "environment_facts_readonly_2027-01-01": {
+    "dockerd_cmdline": "/usr/bin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock",
+    "dockerd_ExecStart_systemd": "argv[]=/usr/bin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock (start 2027-01-01 15:06:43 CST)",
+    "docker_service_dropins": ["/etc/systemd/system/docker.service.d/10-g3-proxy.conf (仅代理环境三项；无 entitlement 键)"],
+    "daemon_json": "ABSENT (/etc/docker/daemon.json 不存在)",
+    "buildkitd_toml": "ABSENT (/etc/buildkit/ 不存在；docker driver 使用 moby 内置 BuildKit，无独立 buildkitd 配置)",
+    "allow_insecure_entitlement_flag": "ABSENT in dockerd cmdline/ExecStart",
+    "buildx_inspect": "Name default / Driver docker / Status running / BuildKit v0.35.2 / worker.network host",
+    "docker_info_security_options": ["name=seccomp,profile=builtin", "name=cgroupns"],
+    "docker_info_experimental": false
+  },
+  "evidence_boundary": "对 docker driver，moby 内置 BuildKit 没有可读的 daemon 级 entitlement 允许列表字段；`docker info`/`buildx inspect` 均不暴露 entitlement。本环境 dockerd 以发行版默认参数启动、未设置 --allow-insecure-entitlement、无 daemon.json、无 buildkitd.toml。",
+  "historical_runtime_facts_not_usable_as_precheck_proof": {
+    "note": "旧 run g3-20261231 S06 attempts 2–5 与本 run attempts 2–3 中，`docker buildx build --network=host --allow network.host` 均被 BuildKit 接受并实际进入 RUN apk add（未报 entitlement 拒绝）；但这是历史运行时事实，GPT129 明确不接受作为构建前证明，故不作为 5b 依据。"
+  },
+  "candidate_rules_for_gpt": [
+    {"id": "R-A", "mode": "none_required", "meaning": "docker driver + 发行版默认 dockerd（无 --allow-insecure-entitlement、无 daemon.json、无 buildkitd.toml）即视为 daemon 侧默认允许 network.host；precheck 只需记录上述'无覆盖配置'的只读事实并断言其成立。", "pros": "可在构建前以只读命令证明；与 Docker 内置 BuildKit 的实际行为一致", "cons": "依赖'默认允许'这一产品语义，非显式白名单字段"},
+    {"id": "R-B", "mode": "dockerd_flag", "match": "--allow-insecure-entitlement", "meaning": "要求 dockerd 启动参数显式含该标志。", "pros": "显式、无歧义", "cons": "本环境不满足 -> 5b 永远 BLOCKED_ENV；改 dockerd 参数 = 改 daemon 配置，超出 v1.3 授权（GPT129 亦说'不需要修改 daemon 配置'）"},
+    {"id": "R-C", "mode": "buildkitd_toml", "match": "insecure-entitlements", "meaning": "要求 /etc/buildkit/buildkitd.toml 含 insecure-entitlements.network.host。", "pros": "显式", "cons": "docker driver 无 buildkitd.toml -> 5b 永远 BLOCKED_ENV"},
+    {"id": "R-D", "mode": "gpt_other", "meaning": "GPT 指定其他只读证据形式（如 buildx create 新 builder 的 --allow --driver-opt —— 但 GPT129 说不需要创建新 builder）。"}
+  ],
+  "zcode_recommendation": "R-A：precheck 以'无覆盖配置'的只读事实（dockerd cmdline/ExecStart 无 entitlement 标志 + daemon.json 不存在 + buildkitd.toml 不存在 + driver=docker）作为 daemon 端采用发行版默认（默认允许 network.host 请求侧 --allow）的证据；并把该事实集完整写入 buildx-check.txt。若 GPT 认为 R-A 证据不足，则按 R-B/R-C 本环境必然 BLOCKED_ENV，需 GPT 另行裁定处置（而非 ZCode 自行放宽）。",
+  "status": "PENDING_GPT_RULING — precheck 5b 在本文件 mode 未被 GPT 确认前不会判 PASS（fail-closed）"
+}
