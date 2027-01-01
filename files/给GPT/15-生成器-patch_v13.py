@@ -97,7 +97,7 @@ t = rep(t,
         "1. 原 `/root/g1/g1e_s1.py` 文件 SHA、代码、阈值、轮询间隔、命令行参数全部不变。\n"
         "2. 不关闭 S1，不修改 Z 态判定，不增加忽略 PID / 忽略短暂 Z 态 / 延迟判定等例外。\n"
         "3. v1.3 删除 S06 buildx inspect 的 `| head -80` 管道，改为完整输出重定向，以消除该已知管道时序干扰因素（但不能据此认定它就是 attempt1 zombie 的根因；当前根因为 UNCONFIRMED）。\n"
-        "4. driver 在 scope 外增加只读 zombie observer，50ms 采样 cgroup.procs 和对应 `/proc` 进程状态；记录 Z 态 PID、PPID、comm、cmdline、时间戳（`07-supervision/g3-06-build-v13/zombie-observer.jsonl` + `zombie-observer-summary.json`）。\n"
+        "4. driver 在 scope 外增加只读 zombie observer，50ms 采样 cgroup.procs 和对应 `/proc` 进程状态；记录 Z 态 PID、PPID、comm、cmdline、时间戳（`07-supervision/g3-06-build-v13/zombie-observer.jsonl` + `zombie-observer-summary.json`）。observer 的 `sampling_state`：线程/记录错误 → `SAMPLING_FAILED`；0 样本 → `NO_SAMPLES`（且 cgroup 不可读 → `SAMPLING_FAILED`）；**只有「中途缺口」**（cgroup 不可读之后又成功采样）→ `SAMPLED_CGROUP_DEGRADED`，scope 结束后 cgroup 消失属预期并单独计数上报；其余 → `SAMPLED`。driver `main()` 任何退出路径都封存 observer，`summary.json` 恰好一份完整 JSON；**barrier 未释放即退出时 `finally` 兜底 `systemctl stop` scope**（避免 scope 内层忙等至 RuntimeMaxSec 并占住 unit 名）。\n"
         "5. observer 不调用 shell，不改变进程状态，不发送信号，不参与停止操作。\n"
         "6. S1 一旦再次触发 `OP_ZOMBIE_DETECTED`，立即按原规则写 block 文件、停止 S06；observer 仅用于事后分析，不能阻止或延迟 S1。\n"
         "7. 事后对齐：S1_FAULT_DETECTED 时间；observer 捕获的 Z 态时间；PID/PPID/cmdline；watchdog OP_EMPTY 时间；STOP_CONFIRMED 时间；op_rc 和 scope-final。\n"
