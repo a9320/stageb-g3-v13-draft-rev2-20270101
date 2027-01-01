@@ -73,7 +73,9 @@ class ZombieObserver(threading.Thread):
         self.samples = 0
         self.errors = 0
         self.z_records = 0
-        self.cg_unreadable = 0          # samples where cgroup.procs could not be read
+        self.cg_unreadable = 0          # samples where cgroup.procs could not be read (total)
+        self.cg_unreadable_streak = 0   # consecutive unreadable samples since the last successful one
+        self.cg_unreadable_midrun = 0   # unreadable samples that were FOLLOWED by a successful sample again (= a gap inside the run)
         self.cg_unreadable_logged = False
         self.first_sample_ok = False    # became True on the first successful read
         self.sealed = False
@@ -97,16 +99,21 @@ class ZombieObserver(threading.Thread):
             try:
                 pids_txt = self._read(self.cg)
                 if pids_txt is None:
-                    # cgroup not created yet OR gone: never silently treated as "sampled fine"
+                    # cgroup not created yet OR gone (a scope that has ended is EXPECTED to disappear; only a gap
+                    # followed by successful samples again is a mid-run anomaly): never silently treated as "sampled fine"
                     self.cg_unreadable += 1
+                    self.cg_unreadable_streak += 1
                     if not self.cg_unreadable_logged:
                         self.cg_unreadable_logged = True
                         try:
                             self._rec({"event": "CGROUP_UNREADABLE", "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "path": self.cg,
-                                       "note": "counted; final state is classified in summary (see sampling_state)"})
+                                       "note": "counted; a streak followed by successful samples = mid-run gap (SAMPLED_CGROUP_DEGRADED); trailing streak after scope end is expected"})
                         except Exception:
                             pass
                     time.sleep(0.05); continue
+                if self.cg_unreadable_streak:
+                    self.cg_unreadable_midrun += self.cg_unreadable_streak   # the gap closed: it was inside the run
+                    self.cg_unreadable_streak = 0
                 self.samples += 1
                 self.first_sample_ok = True
                 now_mono = time.monotonic_ns()
@@ -149,13 +156,15 @@ class ZombieObserver(threading.Thread):
             time.sleep(0.05)
 
     def state(self):
-        # GPT129 "Observer 失效": 0 samples / cgroup unreadable / thread errors must never be reported as normal
+        # GPT129 "Observer 失效": 0 samples / cgroup unreadable / thread errors must never be reported as normal.
+        # Only a MID-RUN cgroup gap (unreadable streak that later closed) is an anomaly; a trailing streak after the
+        # scope ended is the expected disappearance of the cgroup and is reported separately, not as degradation.
         if self.errors:
             return "SAMPLING_FAILED"                      # observer thread or record error
         if self.samples == 0:
             return "SAMPLING_FAILED" if self.cg_unreadable > 0 else "NO_SAMPLES"
-        if self.cg_unreadable > 0:
-            return "SAMPLED_CGROUP_DEGRADED"              # samples exist but some cgroup reads failed; recorded, not "normal"
+        if self.cg_unreadable_midrun > 0:
+            return "SAMPLED_CGROUP_DEGRADED"              # samples exist but cgroup reads failed inside the run; recorded, not "normal"
         return "SAMPLED"
 
     def finish(self):
@@ -167,7 +176,8 @@ class ZombieObserver(threading.Thread):
         try:
             sampling_state = self.state()
             summary = {"unit_cgroup": self.cg, "samples": self.samples, "observer_errors": self.errors,
-                       "cgroup_unreadable_samples": self.cg_unreadable, "first_sample_ok": self.first_sample_ok,
+                       "cgroup_unreadable_samples": self.cg_unreadable, "cgroup_unreadable_midrun": self.cg_unreadable_midrun,
+                       "cgroup_unreadable_trailing": self.cg_unreadable_streak, "first_sample_ok": self.first_sample_ok,
                        "sampling_state": sampling_state, "sealed": True,
                        "zombie_records": self.z_records, "pids_seen": len(self.first_seen),
                        "first_seen": {"%d:%d" % k: v for k, v in self.first_seen.items()},
@@ -255,6 +265,7 @@ def main():
     zombie_obs = ZombieObserver(unit, LOGD)
     zombie_obs.start()  # v1.3: scope-external read-only observer; started before barrier release
     summary_written = False
+    barrier_released = False
     try:
         now_ns = time.monotonic_ns()
         wd = math.floor((OS - (now_ns - t_scope) / 1e9 - 1.0) * 1000) / 1000.0
@@ -332,6 +343,7 @@ def main():
             res["observer_confirmed_before_barrier"] = True
             # release barrier
             open(barrier, "w").close()
+            barrier_released = True
             # wait scope client
             try:
                 rc = scope.wait(timeout=OS + 60)
@@ -350,8 +362,9 @@ def main():
             res["sup_exited"] = ex_ok
             zombie_obs.finish()  # v1.3: stop + seal observer after scope/supervision exit (normal path)
             res["zombie_observer"] = {"samples": zombie_obs.samples, "zombie_records": zombie_obs.z_records, "errors": zombie_obs.errors,
-                                      "cgroup_unreadable": zombie_obs.cg_unreadable, "sampling_state": zombie_obs.state(),
-                                      "sealed": zombie_obs.sealed}
+                                      "cgroup_unreadable": zombie_obs.cg_unreadable, "cgroup_unreadable_midrun": zombie_obs.cg_unreadable_midrun,
+                                      "cgroup_unreadable_trailing": zombie_obs.cg_unreadable_streak,
+                                      "sampling_state": zombie_obs.state(), "sealed": zombie_obs.sealed}
             res["sup_rcs"] = [p.poll() for p in sup_procs]
             if not ex_ok:
                 fail.append("SUPERVISOR_STOP_FAILED")
@@ -400,15 +413,23 @@ def main():
         # P1-5 (GPT建议129): seal the observer on EVERY exit path (early returns, exceptions, normal end)
         if not zombie_obs.sealed:
             zombie_obs.finish()
+        # Safety net (rev2, declared in 落点对照): if we exit before the barrier was released, the scope's inner shell
+        # would busy-wait on the barrier file until RuntimeMaxSec (10800 s for S06 v1.3) and hold the unit name.
+        # Early-return paths used to rely on per-branch "systemctl stop"; now stop it once here (no-op if already stopped).
+        if not barrier_released:
+            try: subprocess.run(["systemctl", "stop", unit + ".scope"], timeout=15)
+            except Exception: pass
         if not summary_written:
             # early-return / exception path: still leave exactly ONE complete JSON document (never an appended fragment)
             try:
                 pathlib.Path(LOGD).mkdir(parents=True, exist_ok=True)
                 with open(os.path.join(LOGD, "summary.json"), "w", encoding="utf-8") as f:
                     json.dump({"step": res.get("step"), "unit": res.get("unit"), "OS": res.get("OS"), "WD": res.get("WD"),
-                               "success": False, "error": res.get("error"), "fail": fail,
+                               "success": False, "error": res.get("error"), "fail": fail, "barrier_released": barrier_released,
                                "zombie_observer_final": {"samples": zombie_obs.samples, "zombie_records": zombie_obs.z_records,
                                                          "errors": zombie_obs.errors, "cgroup_unreadable": zombie_obs.cg_unreadable,
+                                                         "cgroup_unreadable_midrun": zombie_obs.cg_unreadable_midrun,
+                                                         "cgroup_unreadable_trailing": zombie_obs.cg_unreadable_streak,
                                                          "sampling_state": zombie_obs.state(), "sealed": zombie_obs.sealed}},
                               f, ensure_ascii=False, indent=2)
             except Exception:
