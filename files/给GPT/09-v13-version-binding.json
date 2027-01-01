@@ -1,0 +1,104 @@
+{
+  "schema_version": "g3-v13-script-binding-v1",
+  "run_id": "g3-r3-20270101",
+  "base_taskbook": "v1.2-FINAL",
+  "base_taskbook_sha256": "a7afa91f719c5b84c8ddf1ca1a58ed8c447dcd77fef3d2cb7187e0f35579d4dc",
+  "new_taskbook": "v1.3",
+  "new_taskbook_file": "外部Docker试跑-阶段B-G3-第2题FlagCommand单题任务书-v1.3-草案-20270101.md",
+  "new_taskbook_sha256": "937d2b64b0d5acc24c60f7b4af54ba6af1622701eee382ebcd3902fca2c7b06e",
+  "authorization_scope": "S06_ONE_ATTEMPT_ONLY",
+  "scripts": {
+    "g3_driver_v13.py": {
+      "file": "scripts/g3_driver_v13.py",
+      "sha256": "afbd0379b96d1a67ada8617532bcaa92a22507e9254a11c420c6c2e9556c0693"
+    },
+    "g3_build_v13.sh": {
+      "file": "scripts/g3_build_v13.sh",
+      "sha256": "363a1477504d42b1d1d97c4322a9798be2678db9335a7cfaa26104d2a7320400"
+    },
+    "g3_s06_precheck_v13.sh": {
+      "file": "scripts/g3_s06_precheck_v13.sh",
+      "sha256": "84470494d72e061ef201c840d7041d4b3f491d4a5e66f8264fd214faa66e5f12"
+    }
+  },
+  "script_manifest": {
+    "file": "00-precheck/v13-script-sha256.txt",
+    "sha256": "060ed098d822f23631dee6c2566b09b61888da873610e199e2cae3e9f5a5fc16"
+  },
+  "original_scripts": {
+    "g3_driver.py": "6fb08a1d7314df203ccfa569faa710b83a569b77f8073291ad7214c72ff0e2c2",
+    "g3_build.sh": "d8307cd9331ecdee646d1f4b9ff7547c57480ea6e068613f7059bd6575fa3719"
+  },
+  "s06_v13_parameters": {
+    "scope_unit": "g3-06-build-v13",
+    "os_RuntimeMaxSec": 10800,
+    "build_timeout_s": 10740,
+    "term_then_kill_after_s": 45,
+    "scope_margin_s": 60,
+    "keepalive_min_remaining_s": 10920
+  },
+  "historical_attempts": [
+    "attempt1: STOPPED:OP_ZOMBIE_DETECTED",
+    "attempt2: BUILD_FAILED rc=124",
+    "attempt3: BUILD_FAILED rc=124"
+  ],
+  "gpt_rulings": [
+    "GPT建议127 (S06 blocked ruling; direction A)",
+    "GPT建议128 (v1.3 S06 revision spec)",
+    "P",
+    "T",
+    "建",
+    "议",
+    "1",
+    "2",
+    "9",
+    "(",
+    "r",
+    "e",
+    "v",
+    "t",
+    "a",
+    "g",
+    "d",
+    "f",
+    "i",
+    "x",
+    ":",
+    "0",
+    "-",
+    "/",
+    "3",
+    "+",
+    ".",
+    "8",
+    ";",
+    "s",
+    "u",
+    "b",
+    "m",
+    ",",
+    "n",
+    "o",
+    "z",
+    ")"
+  ],
+  "status": "DRAFT_NOT_FROZEN_NOT_AUTHORIZED",
+  "revision": "rev2 (GPT建议129 P0-1/P0-2/P0-3 + P1-1..P1-8)",
+  "entitlement_evidence_rule": {
+    "file": "00-precheck/v13-entitlement-evidence-rule.json",
+    "sha256": "6fc2f3abe59b119d2f0a0d28a4b80bbd9bcf312e2b014134f1b0df9bf72f2a83",
+    "status": "PENDING_GPT_RULING"
+  },
+  "keepalive_identity_record": {
+    "pid": 474,
+    "cmdline": "sleep 14400",
+    "starttime_ticks_field22": 442,
+    "ppid": 322,
+    "ppid_note": "322 = /init of the launching wsl.exe session; 1 accepted if reparented after that /init exits (recorded)",
+    "recorded_readonly": "2027-01-01T16:50:36+08:00",
+    "start_wall_clock": "2027-01-01T15:03:38+08:00",
+    "expires": "2027-01-01T19:03:38+08:00",
+    "min_remaining_s": 10920,
+    "no_renew_no_restart": true
+  }
+}
