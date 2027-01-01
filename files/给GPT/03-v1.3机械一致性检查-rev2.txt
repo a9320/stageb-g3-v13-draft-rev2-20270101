@@ -1,17 +1,17 @@
 # G3 v1.3 草案 rev2 机械一致性检查 · 2027-01-01
 file: 外部Docker试跑-阶段B-G3-第2题FlagCommand单题任务书-v1.3-草案-20270101.md
-bytes: 130772
-sha256: 937d2b64b0d5acc24c60f7b4af54ba6af1622701eee382ebcd3902fca2c7b06e
-scripts: g3_driver_v13.py afbd0379b96d1a67ada8617532bcaa92a22507e9254a11c420c6c2e9556c0693 | g3_build_v13.sh 363a1477504d42b1d1d97c4322a9798be2678db9335a7cfaa26104d2a7320400 | g3_s06_precheck_v13.sh 84470494d72e061ef201c840d7041d4b3f491d4a5e66f8264fd214faa66e5f12 | v13-script-sha256.txt 060ed098d822f23631dee6c2566b09b61888da873610e199e2cae3e9f5a5fc16 | v13-version-binding.json e1ae28f971ca86b6a1ac9930673ecadf9e77a1fd24917af75a7da48c09ba8a17
-ids unique: 93 checks, 93 distinct ids
+bytes: 131351
+sha256: ed7507232e327ac893abc7c9fae89c9d74ec2a549257958d09aa4cf7ef380c76
+scripts: g3_driver_v13.py f7bfe1de464ec34d777a130ae1f45cbdc28ba2dd99f16fe2bf08be59d1b5a749 | g3_build_v13.sh 47c1d965c23e7d7558495467898124340acfbbfd284af40e638c338bf6c64257 | g3_s06_precheck_v13.sh 84470494d72e061ef201c840d7041d4b3f491d4a5e66f8264fd214faa66e5f12 | v13-script-sha256.txt bbfa7c5f19308b7458c6e0f4fead65516714f163c0b1ed99320c7f3d1e755c4a | v13-version-binding.json 88c72612ab379f489ab988f9c061a1e4aad60ec4eb82bd5f3e2f9d6165576eed
+ids unique: 99 checks, 99 distinct ids
 
 | 结果 | 编号 | 检查项 | 备注 |
 |---|---|---|---|
 | PASS | V13-001 | v1.2 FINAL sha unchanged | a7afa91f719c5b84 |
 | PASS | V13-002 | original g3_build.sh sha |  |
 | PASS | V13-003 | original g3_driver.py sha |  |
-| PASS | V13-004 | new g3_build_v13.sh exists, independent name, sha == manifest == binding | 363a1477504d42b1 |
-| PASS | V13-005 | new g3_driver_v13.py exists, independent name, sha == manifest == binding | afbd0379b96d1a67 |
+| PASS | V13-004 | new g3_build_v13.sh exists, independent name, sha == manifest == binding | 47c1d965c23e7d75 |
+| PASS | V13-005 | new g3_driver_v13.py exists, independent name, sha == manifest == binding | f7bfe1de464ec34d |
 | PASS | V13-006 | new g3_s06_precheck_v13.sh exists, independent name, sha == manifest == binding | 84470494d72e061e |
 | PASS | V13-007 | §3.6 and §7.2 S06 OS = 10800 |  |
 | PASS | V13-008 | build timeout 10740 (taskbook + build_v13) |  |
@@ -50,7 +50,7 @@ ids unique: 93 checks, 93 distinct ids
 | PASS | CF-025 | Windows identity constants == Gate 0 record (PID/FILETIME/exe/name/log+state paths of THIS run) |  |
 | PASS | CF-026 | keepalive identity record (binding) == precheck constants == taskbook (pid 474 / ticks 442 / ppid 322 / 10920 s) |  |
 | PASS | CF-027 | isolation: six items incl. g1c_apply_isolation.sh SHA + rp_filter 00; failure names the failing item (no re-apply) |  |
-| PASS | CF-029 | sampling_state 4-state: errors->SAMPLING_FAILED; 0 samples->NO_SAMPLES/SAMPLING_FAILED; cg_unreadable w/ samples->SAMPLED_CGROUP_DEGRADED; else SAMPLED; summary uses same fn |  |
+| PASS | CF-029 | sampling_state 4-state: errors->SAMPLING_FAILED; 0 samples->NO_SAMPLES/SAMPLING_FAILED; MID-RUN cgroup gap->SAMPLED_CGROUP_DEGRADED (trailing gap after scope end is expected, reported separately); else SAMPLED; summary uses same fn |  |
 | PASS | CF-028 | summary.json always exactly ONE complete JSON document (early-return path written in finally with 'w', never appended) |  |
 | PASS | CF-030 | build_v13: rc=124/other non-zero -> classify -> post_reconcile -> exit 1; fail() helper also reconciles |  |
 | PASS | CF-031 | proxy summary computed from BUILD-stage proxy.log before verdict; denied targets recorded separately |  |
@@ -61,6 +61,12 @@ ids unique: 93 checks, 93 distinct ids
 | PASS | DR-004 | dry-run #1 (16:53:58) exposed 核验3 grep-range bug + 核验6 short-ID/RepoDigests bug; both fixed -> PASS in #2 |  |
 | PASS | DR-005 | dry-run #2: keepalive identity sub-checks pass (ticks/ppid/state/cmdline); only remaining time insufficient |  |
 | PASS | DR-006 | dry-run #2 script copy == packaged precheck except the single OUT line (sandbox /tmp) | sandbox copy 24208 B |
+| PASS | CF-033 | driver: if main() exits before the barrier is released, finally stops the scope (no busy-wait until RuntimeMaxSec, unit name freed); declared in summary |  |
+| PASS | CF-034 | observer: unreadable streak folded into midrun only when a successful sample follows; trailing streak reported separately |  |
+| PASS | CF-035 | proxy summary: every decision recorded (allowed vs deny_*/bad_request/upstream_error by decision); nothing silently dropped |  |
+| PASS | UT-001 | unit test (WSL, sandbox /tmp, 17:40:33): ZombieObserver A missing cgroup->SAMPLING_FAILED, B stable->SAMPLED, C mid-run gap->SAMPLED_CGROUP_DEGRADED, D trailing gap->SAMPLED, E state table OK, thread exits, summary written |  |
+| PASS | UT-002 | unit test: proxy-summary snippet vs REAL BUILD proxy.log (17 lines) -> PASS, deny recorded by decision; missing log -> INCOMPLETE |  |
+| PASS | UT-003 | unit-test evidence is bound to the exact driver/build scripts in this package (sha in output == current files) | f7bfe1de464e/47c1d965c23e |
 | PASS | V13-021 | S1 re-trigger -> stop, no bypass |  |
 | PASS | V13-022 | build_v13 read-only reconciliation on failure AND success |  |
 | PASS | V13-023 | attempts 1-3 evidence present (attempt1 no build.log by design) + taskbook D6 |  |
@@ -103,4 +109,4 @@ ids unique: 93 checks, 93 distinct ids
 
 本检查仅验证文件存在性、SHA-256、文本字段、版本引用、命令参数、脚本静态语法（bash -n / py_compile）和跨文件一致性，不替代脚本运行测试、S1/S2 监督验证或真实 Docker 构建验证。
 
-TOTAL=93 PASS=93 FAIL=0
+TOTAL=99 PASS=99 FAIL=0
