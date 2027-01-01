@@ -1,0 +1,13 @@
+== G3 S06 v1.3 precheck (read-only; v1.3 rev2 per GPT建议129) ==
+2027-01-01T16:53:58+08:00
+PASS  核验0 新脚本 SHA 与 v13-script-sha256.txt 一致
+PASS  核验0 原脚本 SHA 不变（driver 6fb08a1d… / build d8307cd9…）
+FAIL  核验1 预算监控身份或新鲜度无法确认（见 budget-monitor-check.json）
+PASS  核验2 Docker Engine active×3 / ServerVersion 29.10.2 / 无 TCP
+FAIL  核验3 BUILD 代理身份或监听不符 (st=24127 exact_listen=1 other_bind=0)
+FAIL  核验4 G1 隔离缺失或不一致
+PASS  核验5a buildx v0.39.1 / driver docker / running / BuildKit v0.35.2 / worker network host / daemon 代理环境
+FAIL  核验5b daemon 端 network.host entitlement 无法以只读证据证明（规则文件缺失/不匹配）→ BLOCKED_ENV（不得以构建作探测）
+FAIL  核验6 daemon 资源身份对账失败（见 daemon-reconcile.json）
+FAIL  keepalive PID 474 身份不符或剩余不足 10920 s（state=S cmd='sleep 14400' st=442(exp 442) ppid=322 remain=7772）→ BLOCKED_ENV（不得自行续期）
+S06_PRECHECK=BLOCKED_ENV
