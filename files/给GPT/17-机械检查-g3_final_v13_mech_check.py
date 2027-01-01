@@ -1,0 +1,187 @@
+# -*- coding: utf-8 -*-
+"""g3_final_v13_mech_check.py (rev2) — v1.3 DRAFT mechanical consistency check.
+GPT建议128 §七 V13 checks + GPT建议129 §四: unique IDs, control-flow oriented checks, static syntax validation."""
+import hashlib, pathlib, re, sys, json, subprocess
+sys.stdout.reconfigure(encoding="utf-8")
+
+ARENA = pathlib.Path(r"D:/desk-top/NVIDIA DGX Spark黑客松/假期计划/阿里云Agent攻防挑战赛")
+EV = pathlib.Path(r"D:/desk-top/NVIDIA DGX Spark黑客松/ic27-tmp/g3-r3-20270101")
+TB = ARENA / "外部Docker试跑-阶段B-G3-第2题FlagCommand单题任务书-v1.3-草案-20270101.md"
+V12 = ARENA / "外部Docker试跑-阶段B-G3-第2题FlagCommand单题任务书-v1.2-FINAL-20270101.md"
+AUTH = ARENA / "G3-r3-S06续执行授权文本-草案-20270101.md"
+OUT = ARENA / "G3-FINAL-v1.3草案rev2-机械一致性检查-20270101.txt"
+SHA_SET = EV / "00-precheck/v13-script-sha256.txt"
+BIND = EV / "00-precheck/v13-version-binding.json"
+
+def sha(p): return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+t = TB.read_text(encoding="utf-8"); a = AUTH.read_text(encoding="utf-8") if AUTH.exists() else ""
+v12 = V12.read_text(encoding="utf-8")
+dv = (EV / "scripts/g3_driver_v13.py").read_text(encoding="utf-8")
+bv = (EV / "scripts/g3_build_v13.sh").read_text(encoding="utf-8")
+pc = (EV / "scripts/g3_s06_precheck_v13.sh").read_text(encoding="utf-8")
+ov = (EV / "scripts/g3_driver.py").read_text(encoding="utf-8")
+pc_nc = [l for l in pc.splitlines() if not l.lstrip().startswith("#")]
+bv_nc = [l for l in bv.splitlines() if not l.lstrip().startswith("#")]
+rows = []; ids = set()
+def C(cid, ok, name, note=""):
+    assert cid not in ids, "duplicate id " + cid
+    ids.add(cid); rows.append(("PASS" if ok else "FAIL", cid, name, note))
+def has(s, x): return x in s
+
+# ================= A. v1.2 / originals / new scripts =================
+C("V13-001", sha(V12) == "a7afa91f719c5b84c8ddf1ca1a58ed8c447dcd77fef3d2cb7187e0f35579d4dc", "v1.2 FINAL sha unchanged", sha(V12)[:16])
+C("V13-002", sha(EV / "scripts/g3_build.sh") == "d8307cd9331ecdee646d1f4b9ff7547c57480ea6e068613f7059bd6575fa3719", "original g3_build.sh sha")
+C("V13-003", sha(EV / "scripts/g3_driver.py") == "6fb08a1d7314df203ccfa569faa710b83a569b77f8073291ad7214c72ff0e2c2", "original g3_driver.py sha")
+man = {v: k for k, v in re.findall(r"^([0-9a-f]{64})\s+scripts/(\S+)$", SHA_SET.read_text(encoding="utf-8"), re.M)}
+bind = json.loads(BIND.read_text(encoding="utf-8"))
+for cid, f in (("V13-004", "g3_build_v13.sh"), ("V13-005", "g3_driver_v13.py"), ("V13-006", "g3_s06_precheck_v13.sh")):
+    p = EV / "scripts" / f
+    C(cid, p.exists() and man.get(f) == sha(p) and bind["scripts"][f]["sha256"] == sha(p), "new %s exists, independent name, sha == manifest == binding" % f, sha(p)[:16] if p.exists() else "MISSING")
+
+# ================= B. taskbook parameters =================
+C("V13-007", has(t, "| S06 build | 10800 | | S13 seal | 300 |") and re.search(r"^\| S06 \| g3-06-build-v13 \| 10800 \|", t, re.M) is not None, "§3.6 and §7.2 S06 OS = 10800")
+C("V13-008", has(t, "timeout --signal=TERM --kill-after=45s 10740s docker buildx build") and has(bv, "timeout --signal=TERM --kill-after=45s 10740s docker buildx build"), "build timeout 10740 (taskbook + build_v13)")
+C("V13-009", (10800 - 10740 == 60) and has(t, "最多再等待 45 秒") and has(t, "保留 60 秒") and "10800s docker buildx build" not in bv, "TERM + 45s KILL + 60s scope margin; command timeout never 10800")
+
+# ================= C. driver =================
+C("V13-010", '"06": ("g3-06-build-v13", 10800, \'bash "$EV/scripts/g3_build_v13.sh"\'),' in dv, "driver S06 -> g3-06-build-v13 / 10800 / g3_build_v13.sh")
+steps_re = re.compile(r'^ "(0[0-5]|0[7-9]|1[0-3])": \(.*\),$', re.M)
+C("V13-011", steps_re.findall(ov) == steps_re.findall(dv) and [l for l in ov.splitlines() if steps_re.match(l)] == [l for l in dv.splitlines() if steps_re.match(l)] and "scope.wait(timeout=OS + 60)" in dv, "driver S00–S05,S07–S13 STEPS verbatim identical; scope.wait(OS+60) dynamic")
+C("V13-019", all(x in dv for x in ('"--wd-stale", "4.0", "--budget-stale", "20.0", "--poll", "0.5"', '"--s1-stale", "4.0", "--poll", "0.5"')) and has(t, "原 `/root/g1/g1e_s1.py` 文件 SHA、代码、阈值、轮询间隔、命令行参数全部不变"), "S1/S2 thresholds+polling unchanged; taskbook S1-unchanged clause")
+C("V13-020", all(x in dv for x in ("class ZombieObserver(threading.Thread)", "time.sleep(0.05)", '"ZOMBIE_SEEN"', '"ppid"', '"cmdline"', "zombie-observer.jsonl", "zombie-observer-summary.json", "OBSERVER_ERROR")) and has(t, "50ms 采样 cgroup.procs"), "scope-external read-only observer 50ms PID/PPID/state/cmdline")
+main_body = dv[dv.index("def main():"):]
+fin = main_body.index("    finally:")
+C("CF-001", "    try:" in main_body and "if not zombie_obs.sealed:" in main_body[fin:] and "zombie_obs.finish()" in main_body[fin:], "observer sealed by unified try/finally (finish() in finally, guarded by sealed flag)")
+C("CF-002", main_body.index("    try:") < main_body.index("return 2") and main_body.rindex("return 2") < fin and "return 0 if res" in main_body[:fin], "every early return 2 AND the normal return lie inside the try block")
+C("CF-003", "ZOMBIE_OBSERVER_NO_SAMPLE_BEFORE_BARRIER" in dv and dv.index("ZOMBIE_OBSERVER_NO_SAMPLE_BEFORE_BARRIER") < dv.index('open(barrier, "w").close()'), "observer confirmed sampling before barrier release (else fail)")
+C("CF-004", "cg_unreadable" in dv and "CGROUP_UNREADABLE" in dv and "SAMPLING_FAILED" in dv and "NO_SAMPLES" in dv and '"SAMPLED"' in dv, "cgroup unreadable counted + sampling_state classification (SAMPLED/NO_SAMPLES/SAMPLING_FAILED)")
+
+# ================= D. precheck =================
+C("V13-012", all(k in pc for k in ("核验 0", "核验 1", "核验 2", "核验 3", "核验 4", "核验 5", "核验 6", 'S06_PRECHECK')) and has(t, "前置核验成功的唯一出口：`S06_PRECHECK=PASS`"), "precheck 6 classes + 核验0 + verdict; taskbook sole PASS exit")
+C("V13-013", all(k in pc for k in ("23164", "134432544319860552", "status_ok", "state_ts_fresh_0_to_10", "state_mtime_fresh_0_to_10", "win_pid_23164", "win_filetime", "win_executable_path", "win_name", "win_cmdline_has_log", "win_cmdline_has_state", "windows_identity_file_fresh_le_300s", "win_matches_gate0_record")) and has(t, "WSL 侧核验完整 schema"), "budget monitor: state PID/FILETIME/status/0<=age<=10/0<=mtime<=10 + Windows identity file full schema")
+C("V13-014", all(k in pc for k in ("is-active docker.service docker.socket containerd.service", 'ACT3" = "3"', "ServerVersion=29.10.2")), "engine 3 services active + ServerVersion")
+C("V13-015", all(k in pc for k in ("PROXY_PID=1442", "PROXY_ST=24127", "cmdline", "ss -lntp", "idle_timeout", "600.0", "allowlist-build/proxy.log", "de4e6357b9156508c425c01f9cb585f5975de6fd69fea5787690ab462b5481ae", 'set(j.get("allow") or []) != ALLOW8')) and has(t, "精确断言 `ss -lntp` 本地地址列 == `127.0.0.1:18080`"), "proxy identity fields (pid/starttime/cmdline/script SHA/exact bind/proxy_start JSON 8 hosts/idle 600.0) + taskbook exact-bind clause")
+C("V13-016", all(k in pc for k in ("fwmark 0x1 lookup 100", "ip route show table 100", "ip -6 route show", "rp_filter")) and "bash /root/g2/g1c_apply_isolation.sh" not in pc and "sha256sum /root/g2/g1c_apply_isolation.sh" in pc, "isolation 6 items read-only (script SHA recorded, never executed / never re-applied)")
+C("V13-017", "docker buildx inspect >" in bv and not any("| head" in l for l in bv_nc) and "docker buildx inspect 2>&1" in pc and has(t, "不得使用 `| head`"), "full buildx inspect, no pipe-to-head (non-comment lines)")
+C("V13-018", all(k in bv for k in ("docker ps -a --no-trunc", "docker images -a --digests --no-trunc", "docker network ls", "docker volume ls", "docker system df -v")) and all(k in pc for k in ("networks_identical_id_name_driver_scope", "image_ids_equal_baseline", "pinned_repo_digest_present", "no_containers", "no_volumes", "target_tag_absent", "build_cache_unchanged_or_explained")) and has(t, "身份对账而非数量"), "daemon resources: identity-based reconciliation (networks/images/RepoDigests/cache), not counts")
+C("V13-027", has(t, "至少需要覆盖 10800 秒的 S06 scope，加上 120 秒安全余量（≥ 10920 秒）") and bind["s06_v13_parameters"]["keepalive_min_remaining_s"] == 10920 and '[ "$KREMAIN" -ge 10920 ]' in pc and '"$KA_CMD" = "sleep 14400"' in pc, "keepalive >= 10920s + identity-based")
+pc_code = "\n".join(l for l in pc.splitlines() if not l.lstrip().startswith("#"))
+asg = {}   # name -> offset of first lexical assignment (line start / after ; & ( { / local|export|then|do|else / for|read)
+for m in re.finditer(r'(?:^[ \t]*|[;&({]|\b(?:local|export|then|do|else)\s+)[ \t]*([A-Za-z_][A-Za-z0-9_]*)=', pc_code, re.M):
+    asg.setdefault(m.group(1), m.start())
+for m in re.finditer(r'\b(?:for|read)\s+(?:-[A-Za-z]+\s+)*([A-Za-z_][A-Za-z0-9_]*(?:\s+[A-Za-z_][A-Za-z0-9_]*)*)', pc_code):
+    for n in m.group(1).split():
+        if n != "in": asg.setdefault(n, m.start())
+assigned = set(asg) | {"PATH","IFS","PS1","LINENO","PPID","BASHPID","UID","EUID","SECONDS","RANDOM","PWD","HOME","OLDPWD","SHLVL","FUNCNAME","SHELL","TERM","USER"}
+refs = set(re.findall(r'\$\{?([A-Za-z_][A-Za-z0-9_]*)', pc_code))
+undef = sorted(r for r in refs if r not in assigned and not r.isdigit())
+C("CF-005", not undef, "set -u: no references to never-assigned variables", ",".join(undef) if undef else "")
+early = sorted({m.group(1) for m in re.finditer(r'\$\{?([A-Za-z_][A-Za-z0-9_]*)', pc_code) if m.group(1) in asg and m.start() < asg[m.group(1)]})
+C("CF-020", not early, "set -u: no reference textually before its first assignment (keepalive/entitlement vars bound inside their branch)", ",".join(early) if early else "")
+nr = pc[pc.index("none_required)"):pc.index("*) ENT=0 ;;")]
+C("CF-019", all(k in nr for k in ("DMON=0", "DTOML=0", "DFLAG=0", "/etc/docker/daemon.json", "buildkitd.toml", "--allow-insecure-entitlement", "BDRV=", "entitlement_none_required_facts", '[ "$BDRV" = "docker" ]', '[ "$DMON" = "0" ]', '[ "$DTOML" = "0" ]', '[ "$DFLAG" = "0" ]')) and has(t, "R-A 模式"), "R-A (none_required) branch asserts the four no-override facts; no unconditional ENT=1; taskbook states R-A mode")
+C("CF-006", pc_nc[-1].strip() == '[ "$VERDICT" = "PASS" ]' and "VERDICT" in assigned and "VERD" not in refs, "sole PASS exit is last line; VERDICT defined; no stray VERD")
+C("CF-007", "bad(){" in pc and "FAILS+=(" in pc and '"S06_PRECHECK": "PASS" if (nfail == 0 and npass > 0) else "BLOCKED_ENV"' in pc, "any bad() -> FAILS>0 -> BLOCKED_ENV -> non-zero (BLOCKED exit reachable)")
+C("CF-008", "ENT_RULE_FILE" in pc and "none_required" in pc and "dockerd_flag" in pc and "buildkitd_toml" in pc and "ENTITLEMENT_RULE_FILE_MISSING -> cannot prove -> BLOCKED_ENV" in pc and 'if [ "$ENT" = "1" ]' in pc, "entitlement: rule-file driven; missing/unmatched -> BLOCKED_ENV (cannot PASS)")
+C("CF-009", '$4=="127.0.0.1:18080"' in pc and "POTHER" in pc and 'if e.get("POTHER") != "0"' in pc and 'if e.get("PLISTEN") != "1"' in pc, "proxy listen: exact local address 127.0.0.1:18080 + no other bind for PID (structured verdict)")
+C("CF-010", "0.0 <= age <= 10.0" in pc and "0.0 <= mt <= 10.0" in pc and "ts.tzinfo is not None" in pc and "state_mtime_fresh_0_to_10" in pc, "budget time: lower bound, tz-aware, mtime participates in PASS")
+C("CF-011", all(k in pc for k in ("win_pid_23164", "win_filetime", "win_executable_path", "win_name", "win_cmdline_has_log", "win_cmdline_has_state", "windows_identity_file_fresh_le_300s", "win_matches_gate0_record")), "Windows identity file: schema fields + freshness jointly verified (not only ok=true)")
+C("CF-012", "KA_PID=474" in pc and '"$KA_CMD" = "sleep 14400"' in pc and '"$KA_STATE" != "Z"' in pc and "/proc/$KA_PID/stat" in pc and "KA_ST_EXP=442" in pc and '[ "$KA_ST_OK" = "1" ]' in pc and '[ "$KA_PPID_OK" = "1" ]' in pc and '[ "$KA_PPID" = "322" ] || [ "$KA_PPID" = "1" ]' in pc, "keepalive identity joint check: pid + state!=Z + cmdline + starttime ticks==442 + PPID==322/1 + remaining (not cmdline-only)")
+C("CF-013", "networks_identical_id_name_driver_scope" in pc and "image_ids_equal_baseline" in pc and "pinned_repo_digest_present" in pc and "RepoDigests" in pc, "daemon resources: identity comparison, RepoDigests (not .Id)")
+C("CF-021", pc_nc[0].strip() == "set -u" and "set +u" not in pc and "set -e" not in pc and "set -o pipefail" not in pc, "precheck: set -u from first line, never relaxed; no set -e (explicit rc handling only)")
+bvc = chr(10).join(bv_nc)   # non-comment lines only (header comments mention the command names)
+C("CF-022", bvc.index('bash "$EV/scripts/g3_s06_precheck_v13.sh"') < bvc.index('if [ "$PRC" -ne 0 ]; then') < bvc.index('exit 1', bvc.index('if [ "$PRC" -ne 0 ]; then')) < bvc.index("timeout --signal=TERM"), "build_v13: precheck runs FIRST; non-zero -> BLOCKED_ENV + exit before any build command")
+C("CF-023", '$4=="127.0.0.1:18080" && index($0, "pid=" pid ",")' in pc and '!($4=="127.0.0.1:18080" && index($0, "pid=" pid ","))' in pc and 'if e.get("PLISTEN") != "1"' in pc and 'if e.get("POTHER") != "0"' in pc, "proxy listen: exact 127.0.0.1:18080 owned by PID 1442 AND any other :18080 listener (0.0.0.0/::/other pid) -> fail")
+C("CF-024", "(0.0 <= age <= 10.0) and ts.tzinfo is not None" in pc and "(0.0 <= mt <= 10.0)" in pc and "(0.0 <= mt_w <= 300.0)" in pc and 'res["ok"] = all(c.values())' in pc, "budget time: future (age<0), stale state (ts/mtime >10s), stale Windows file (>300s), naive ts all fail; ok == all checks")
+C("CF-025", "EXP_PID, EXP_FT = 23164, 134432544319860552" in pc and r'EXP_EXE = r"D:\python\python3.12.10\python.exe"' in pc and 'EXP_NAME = "python.exe"' in pc and r'EXP_LOG = r"ic27-tmp\g3-r3-20270101\08-budget\budget_samples.jsonl"' in pc and r'EXP_STATE = r"ic27-tmp\g3-r3-20270101\08-budget\budget_state.json"' in pc, "Windows identity constants == Gate 0 record (PID/FILETIME/exe/name/log+state paths of THIS run)")
+ka_rec = bind.get("keepalive_identity_record", {})
+C("CF-026", ka_rec.get("pid") == 474 and ka_rec.get("starttime_ticks_field22") == 442 and ka_rec.get("ppid") == 322 and ka_rec.get("min_remaining_s") == 10920 and "KA_ST_EXP=442" in pc and has(t, "== 442"), "keepalive identity record (binding) == precheck constants == taskbook (pid 474 / ticks 442 / ppid 322 / 10920 s)")
+C("CF-027", "63eac81fe33e59e48a44d4b6318081b828aecccf04263e533b94f7bd99e9dcaa" in pc and "63eac81f" in t and 'ISOR="$ISOR rp_filter_all_eth0=' in pc and '[ "$RPF" = "00" ]' in pc, "isolation: six items incl. g1c_apply_isolation.sh SHA + rp_filter 00; failure names the failing item (no re-apply)")
+st_fn = dv[dv.index("    def state(self):"):dv.index("    def finish(self):")]
+C("CF-029", st_fn.index('"SAMPLING_FAILED"') < st_fn.index('"NO_SAMPLES"') < st_fn.index('"SAMPLED_CGROUP_DEGRADED"') < st_fn.index('"SAMPLED"') and "if self.errors:" in st_fn and "if self.cg_unreadable > 0:" in st_fn and '"sampling_state": zombie_obs.state()' in main_body and st_fn.count("return") == 4, "sampling_state 4-state: errors->SAMPLING_FAILED; 0 samples->NO_SAMPLES/SAMPLING_FAILED; cg_unreadable w/ samples->SAMPLED_CGROUP_DEGRADED; else SAMPLED; summary uses same fn")
+C("CF-028", "summary_written = False" in main_body and 'summary.json"), "w"' in main_body[fin:] and '"a", encoding="utf-8")' not in main_body[fin:] and "summary_written = True" in main_body[:fin], "summary.json always exactly ONE complete JSON document (early-return path written in finally with 'w', never appended)")
+i124 = bv.index('elif [ "$BRC" -eq 124 ]')
+C("CF-030", i124 < bv.index('post_reconcile "BUILD_FAILED rc=$BRC"') < bv.index("exit 1", bv.index('post_reconcile "BUILD_FAILED rc=$BRC"')) < bv.index("# success: image identity") and 'post_reconcile "FAIL:$1"' in bv, "build_v13: rc=124/other non-zero -> classify -> post_reconcile -> exit 1; fail() helper also reconciles")
+C("CF-031", "allowlist-build/proxy.log" in bv and bv.index("proxy-summary.json") < bv.index("PS=$(python3") < bv.index('[ "$PS" != "PASS" ]') and "denied_targets" in bv, "proxy summary computed from BUILD-stage proxy.log before verdict; denied targets recorded separately")
+C("CF-032", bv.count('> "$OUT/built-image-id.txt"') == 1 and bv.index('> "$OUT/built-image-id.txt"') > bv.index("# success: image identity") and 'image-inspect-web_flag.json' in bv, "built image id written once (>) only on success path; full inspect archived separately")
+# ---- sandbox dry-run evidence (read-only; OUT=/tmp; NOT S06) ----
+NL = chr(10)
+DR = EV / "_gateB-helper/precheck-dryrun-sandbox"
+r2 = (DR / "run2-165746/stdout.txt").read_text(encoding="utf-8", errors="replace") if (DR / "run2-165746/stdout.txt").exists() else ""
+r1v = (DR / "run1-165358/out/precheck-v13.txt").read_text(encoding="utf-8", errors="replace") if (DR / "run1-165358/out/precheck-v13.txt").exists() else ""
+r2v = (DR / "run2-165746/out/precheck-v13.txt").read_text(encoding="utf-8", errors="replace") if (DR / "run2-165746/out/precheck-v13.txt").exists() else ""
+def fails(txt): return sorted(l.split()[1] for l in txt.splitlines() if l.startswith("FAIL"))
+C("DR-001", "S06_PRECHECK=BLOCKED_ENV" in r2 and "PC_RC=1" in r2 and "SANDBOX=/tmp/v13-precheck-dryrun-" in r2, "sandbox dry-run #2 (16:57:46, OUT=/tmp): BLOCKED_ENV, rc=1 (fail-closed exit reachable at runtime)", "stdout %d B" % len(r2))
+run_seg = r2[r2.index("listing before --"):] if "listing before --" in r2 else ""
+run_seg = run_seg[run_seg.index(NL + "2027-") + 1:] if (NL + "2027-") in run_seg else ""
+run_seg = run_seg[:run_seg.index("PC_RC=")] if "PC_RC=" in run_seg else ""
+C("DR-002", bool(run_seg) and not any(x in run_seg for x in ("unbound variable", "Invalid range", "syntax error", "command not found", "unbound")), "dry-run #2: no shell runtime errors in the precheck's own output (set -u / regex / syntax); 'No such file' lines come from evidence listings, not the precheck stream")
+C("DR-003", fails(r2v) == ["keepalive", "核验1", "核验4", "核验5b"], "dry-run #2 FAIL set is exactly {核验1 Windows identity file absent, 核验4 rp_filter all=2 (16:50 drift), 核验5b rule PENDING_GPT_RULING, keepalive remaining<10920}", ",".join(fails(r2v)))
+C("DR-004", {"核验3", "核验6"} <= set(fails(r1v)) and "核验3" not in fails(r2v) and "核验6" not in fails(r2v), "dry-run #1 (16:53:58) exposed 核验3 grep-range bug + 核验6 short-ID/RepoDigests bug; both fixed -> PASS in #2")
+C("DR-005", "st=442(exp 442) ppid=322" in r2 and "state=S cmd='sleep 14400'" in r2 and "remain_s=" in r2, "dry-run #2: keepalive identity sub-checks pass (ticks/ppid/state/cmdline); only remaining time insufficient")
+sb = (DR / "run2-165746/pc-sandbox-copy.sh").read_text(encoding="utf-8", errors="replace") if (DR / "run2-165746/pc-sandbox-copy.sh").exists() else ""
+sb_norm = re.sub(r'^OUT="/tmp/v13-precheck-dryrun-[^"]+/out"; mkdir -p "\$OUT"$', 'OUT="$EV/03-image/build-v13-precheck"; mkdir -p "$OUT"', sb, flags=re.M)
+C("DR-006", sb_norm == pc, "dry-run #2 script copy == packaged precheck except the single OUT line (sandbox /tmp)", "sandbox copy %d B" % len(sb))
+
+# ================= E. build_v13 =================
+C("V13-021", has(t, "S1 一旦再次触发 `OP_ZOMBIE_DETECTED`，立即按原规则写 block 文件、停止 S06") and has(t, "| S06 v1.3 再次触发 S1 `OP_ZOMBIE_DETECTED` | `S1_FAILED`，停止本次 S06 |"), "S1 re-trigger -> stop, no bypass")
+C("V13-022", 'post_reconcile "BUILD_FAILED rc=$BRC"' in bv and 'post_reconcile "BUILD_OK"' in bv and has(t, "不论构建成功还是失败，都必须完成只读的构建后对账"), "build_v13 read-only reconciliation on failure AND success")
+ok23 = all((EV / ("07-supervision/g3-06-build-attempt%d/summary.json" % n)).exists() and (EV / ("03-image/build-attempt%d/buildkit-inspect.txt" % n)).exists() for n in (1, 2, 3))
+ok23 = ok23 and all((EV / ("03-image/build-attempt%d/build.log" % n)).exists() for n in (2, 3)) and not (EV / "03-image/build-attempt1/build.log").exists()
+C("V13-023", ok23 and has(t, "三轮记录均原样保留；S06 总体状态为 `BLOCKED`；S07–S13 为 `NOT STARTED`"), "attempts 1-3 evidence present (attempt1 no build.log by design) + taskbook D6")
+pr = bv[bv.index("post_reconcile(){"):bv.index("# ---- A. precheck first")]
+C("CF-014", 'ss -lntup > "$OUT/ss-after.txt"' in pr and 'diff <(sort "$OUT/ss-before.txt") <(sort "$OUT/ss-after.txt") > "$OUT/ss-diff.txt"' in pr, "ss-after + ss-diff inside post_reconcile (failure path too)")
+C("CF-015", "log_exists = os.path.isfile" in bv and 'status = "INCOMPLETE"' in bv and "parse_errors > 0" in bv and 'set(h for h in allowed if h not in ALLOW)' in bv, "proxy log missing/empty/unparseable -> INCOMPLETE; allowed_decisions also allowlist-checked")
+C("CF-016", '[ "$PS" != "PASS" ]' in bv and "PROXY_SUMMARY_NOT_PASS" in bv and "exit 1" in bv[bv.index('[ "$PS" != "PASS" ]'):], "proxy summary non-PASS -> exit 1 (build success cannot cover it)")
+C("CF-017", 'echo "BUILD_OK" >> "$OUT/build-result.txt"' in bv and not any('echo "BUILD_OK" > "$OUT/build-result.txt"' in l for l in bv_nc), "BUILD_OK appended (never overwrites image identity)")
+C("CF-018", 'python3 "$EV/scripts/g3_compose_effective.py"' not in bv, "S06 never invokes S07 g3_compose_effective.py")
+
+# ================= F. history / allowlist / coverage / auth =================
+C("V13-024", all((EV / d).exists() for d in ("00-precheck/script-hashes.txt", "02-dataprep/checkout/verify-summary.json", "03-image/pull/new-vs-reused.json")) and not any("v13" in l for l in (EV / "00-precheck/script-hashes.txt").read_text(encoding="utf-8").splitlines()) and has(t, "原 v1.2 `00-precheck/script-hashes.txt` 保持原样"), "S00-S05 evidence present; script-hashes.txt untouched")
+ALLOW_T = "httpbin.org,download.docker.com,archive.ubuntu.com,security.ubuntu.com,dl-cdn.alpinelinux.org,cdn.alpinelinux.org,pypi.org,files.pythonhosted.org"
+C("V13-025", has(t, ALLOW_T) and has(v12, ALLOW_T) and all(h in bv for h in ('"httpbin.org"', '"download.docker.com"', '"archive.ubuntu.com"', '"security.ubuntu.com"', '"dl-cdn.alpinelinux.org"', '"cdn.alpinelinux.org"', '"pypi.org"', '"files.pythonhosted.org"')), "BUILD allowlist 8 hosts identical (taskbook/v1.2/build_v13)")
+C("V13-026", has(t, "预算监控必须持续覆盖 S06 全程；任何断采均按原 S-4 规则处理"), "budget coverage clause")
+C("V13-028", has(t, "v1.3 本次授权范围仅为一次 S06 重试") and bind["authorization_scope"] == "S06_ONE_ATTEMPT_ONLY" and "重复执行第二次 S06" in a, "authorization scope: one S06 retry only (taskbook/binding/auth)")
+C("V13-029", "| S07–S13 | NOT STARTED |" in t and "| S06 v1.3 | NOT AUTHORIZED |" in t and "本次不授权 S07–S13" in a, "S07-S13 NOT STARTED / S06 v1.3 NOT AUTHORIZED")
+C("V13-030", all(has(t, x) for x in ("GPT建议127", "GPT建议128", "GPT建议129", "v1.2 FINAL", "**GPT127 阻塞裁定（v1.2 Gate B S06）**", "**GPT128 v1.3 S06 修订**", "rev2（GPT建议129")), "version lineage GPT127/128/129 + v1.2 FINAL + rev2")
+tb_sha, man_sha, bind_sha = sha(TB), sha(SHA_SET), sha(BIND)
+need = (man["g3_driver_v13.py"], man["g3_build_v13.sh"], man["g3_s06_precheck_v13.sh"], man_sha)
+ok31 = all(x in t for x in need) and bind["new_taskbook_sha256"] == tb_sha
+if a: ok31 = ok31 and all(x in a for x in need) and tb_sha in a and bind_sha in a
+C("V13-031", ok31, "SHA cross-binding: taskbook/binding/auth carry 3 script SHAs + manifest SHA + taskbook SHA + binding SHA", "auth present" if a else "auth missing")
+C("V13-032", "**v1.3 草案 rev2 · 未冻结**" in t and "| v1.3 任务书 | 草案，未冻结 |" in t and not re.search(r"v1\.3[^\n]{0,40}FINAL ACCEPTED", t), "v1.3 marked DRAFT rev2, not FINAL ACCEPTED")
+
+# ================= G. static syntax validation (safe; no Docker) =================
+r1 = subprocess.run(["bash", "-n", "g3_build_v13.sh"], capture_output=True, cwd=str(EV / "scripts"))
+C("ST-001", r1.returncode == 0, "bash -n g3_build_v13.sh", r1.stderr.decode("utf-8", "replace")[:120].strip())
+r2 = subprocess.run(["bash", "-n", "g3_s06_precheck_v13.sh"], capture_output=True, cwd=str(EV / "scripts"))
+C("ST-002", r2.returncode == 0, "bash -n g3_s06_precheck_v13.sh", r2.stderr.decode("utf-8", "replace")[:120].strip())
+r3 = subprocess.run([sys.executable, "-m", "py_compile", str(EV / "scripts/g3_driver_v13.py")], capture_output=True)
+C("ST-003", r3.returncode == 0, "python -m py_compile g3_driver_v13.py", r3.stderr.decode("utf-8", "replace")[:120])
+raws = [(EV / "scripts" / f).read_bytes() for f in ("g3_driver_v13.py", "g3_build_v13.sh", "g3_s06_precheck_v13.sh")]
+C("ST-004", all(bytes([0]) not in b and b"\r" not in b for b in raws), "no NUL / no CR bytes in the three scripts (LF only)")
+C("ST-005", raws[0].startswith(b"#!/usr/bin/env python3") and raws[1].startswith(b"#!/bin/bash\n") and raws[2].startswith(b"#!/bin/bash\n"), "shebangs intact")
+
+# ================= H. baseline table integrity =================
+for i, (u, os_) in enumerate((("g3-00-precheck", 180), ("g3-01-checkout", 300), ("g3-02-datareview", 300), ("g3-03-digest-budget", 180), ("g3-04-engine-start", 120),
+                              ("g3-05-pull", 600), ("g3-06-build-v13", 10800), ("g3-07-compose", 180), ("g3-08-container", 360), ("g3-09-stop-cleanup", 240),
+                              ("g3-10-fault-injection", 240), ("g3-11-network-restore", 180), ("g3-12-engine-stop", 120), ("g3-13-seal", 300)), 1):
+    C("BASE-%02d" % i, ("| %s | %d |" % (u, os_)) in t, "§7.2 row present: %s OS=%d" % (u, os_))
+C("BASE-15", "| g3-06-build | 900 |" not in t and "timeout 840s docker buildx build" not in t, "no stale S06 row / timeout 840s")
+C("BASE-16", "### 3.9 v1.3 S06 局部修订与 S00–S05 证据继续有效性" in t and "### S1 OP_ZOMBIE_DETECTED 调查规则（GPT建议128）" in t and "- **D6（r3 S06 三轮失败 → v1.3 局部修订，GPT建议127/128）**" in t, "§3.9 / S1 rules / D6 present")
+C("BASE-17", "v1.3 续执行授权（GPT建议127/128）" in t and "### 5.2 受控拉取与构建（含 F-3 裁定）" in t and "### 5.3 容器资源约束" in t, "§10.2 v1.3 auth rule; §5.2/§5.3 intact")
+C("BASE-18", hashlib.sha256(TB.read_bytes()).hexdigest() == tb_sha, "taskbook sha stable during check")
+
+# ================= write =================
+hdr = ["# G3 v1.3 草案 rev2 机械一致性检查 · 2027-01-01",
+       "file: %s" % TB.name, "bytes: %d" % TB.stat().st_size, "sha256: %s" % tb_sha,
+       "scripts: g3_driver_v13.py %s | g3_build_v13.sh %s | g3_s06_precheck_v13.sh %s | v13-script-sha256.txt %s | v13-version-binding.json %s" % (man["g3_driver_v13.py"], man["g3_build_v13.sh"], man["g3_s06_precheck_v13.sh"], man_sha, bind_sha),
+       "ids unique: %d checks, %d distinct ids" % (len(rows), len(ids)), "",
+       "| 结果 | 编号 | 检查项 | 备注 |", "|---|---|---|---|"]
+esc = lambda s: str(s).replace("|", "\\|")
+body = ["| %s | %s | %s | %s |" % (r[0], r[1], esc(r[2]), esc(r[3])) for r in rows]
+npass = sum(1 for r in rows if r[0] == "PASS"); nfail = len(rows) - npass
+tail = ["", "本检查仅验证文件存在性、SHA-256、文本字段、版本引用、命令参数、脚本静态语法（bash -n / py_compile）和跨文件一致性，不替代脚本运行测试、S1/S2 监督验证或真实 Docker 构建验证。", "",
+        "TOTAL=%d PASS=%d FAIL=%d" % (len(rows), npass, nfail)]
+OUT.write_text("\n".join(hdr + body + tail) + "\n", encoding="utf-8")
+print("\n".join(hdr[-4:] + ["..."] + [r for r in body if r.startswith("| FAIL")] + tail))
